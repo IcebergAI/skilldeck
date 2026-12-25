@@ -674,6 +674,35 @@ def test_failed_install_keeps_the_old_file_and_cleans_up(skill, tmp_path, monkey
     assert _leftovers(dest.parent) == []
 
 
+@pytest.mark.parametrize("change", ["edit", "create", "remove"])
+def test_install_preserves_changes_during_staging(skill, tmp_path, monkeypatch, change):
+    adapter = ADAPTERS["codex"]
+    dest = adapter.destination(skill, Scope.PROJECT, project_root=tmp_path)
+    if change != "create":
+        adapter.install(skill, Scope.PROJECT, project_root=tmp_path)
+    newer = dataclasses.replace(skill, version="0.2.0", body="NEW BODY")
+    saved = b"local notes\n"
+    if change == "edit":
+        saved = dest.read_bytes().replace(b"DEMO BODY", b"MY CHOICE")
+    sync = os.fsync
+
+    def editor_save(fd):
+        sync(fd)
+        if change == "remove":
+            dest.unlink()
+        else:
+            dest.write_bytes(saved)
+
+    monkeypatch.setattr(base.os, "fsync", editor_save)
+    with pytest.raises(SkillError, match="changed during installation"):
+        adapter.install(newer, Scope.PROJECT, project_root=tmp_path)
+    if change == "remove":
+        assert not dest.exists()
+    else:
+        assert dest.read_bytes() == saved
+    assert _leftovers(dest.parent) == []
+
+
 def test_interrupted_install_cleans_up_its_temp_file(skill, tmp_path, monkeypatch):
     adapter = ADAPTERS["codex"]
     dest = adapter.destination(skill, Scope.PROJECT, project_root=tmp_path)

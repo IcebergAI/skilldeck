@@ -673,10 +673,10 @@ def test_update_reports_an_error_and_keeps_going(tmp_path, monkeypatch):
 
     real_write = base.write_atomic
 
-    def flaky_write(dest, text):
+    def flaky_write(dest, text, **kwargs):
         if dest.parent.name == "security-review":
             raise OSError("disk full")
-        real_write(dest, text)
+        real_write(dest, text, **kwargs)
 
     monkeypatch.setattr(base, "write_atomic", flaky_write)
     result = runner.invoke(cli, ["update", "--agent", "claude"])

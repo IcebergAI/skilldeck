@@ -12,6 +12,7 @@ import os
 import secrets
 import stat
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from enum import Enum
 from pathlib import Path
 
@@ -53,7 +54,9 @@ def yaml_frontmatter(fields: dict[str, object], *, wrap: bool = True) -> str:
     return f"---\n{text}---\n"
 
 
-def write_atomic(dest: Path, text: str) -> None:
+def write_atomic(
+    dest: Path, text: str, *, before_replace: Callable[[], None] | None = None
+) -> None:
     """Replace ``dest`` with ``text`` via a sibling temp file and ``os.replace``.
 
     An interrupted install leaves either the old file or the new one, never a
@@ -72,8 +75,11 @@ def write_atomic(dest: Path, text: str) -> None:
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
-        if dest.exists():
-            os.chmod(tmp, stat.S_IMODE(dest.stat().st_mode) | stat.S_IRUSR)
+        mode = _entry_mode(dest)
+        if mode is not None and stat.S_ISREG(mode):
+            os.chmod(tmp, stat.S_IMODE(mode) | stat.S_IRUSR)
+        if before_replace is not None:
+            before_replace()
         os.replace(tmp, dest)
     except BaseException:
         with contextlib.suppress(OSError):
@@ -302,6 +308,14 @@ class Adapter(ABC):
                 raise SkillError(
                     f"{dest} is read-only; make it writable to let skilldeck replace it"
                 )
+        # Snapshot before inspection, so a save after the stamp check cannot
+        # become the new baseline. Forced installs may replace unreadable files.
+        original = None
+        if not force and mode is not None and not dry_run:
+            try:
+                original = dest.read_bytes()
+            except OSError as exc:
+                raise SkillError(f"cannot read {dest}: {exc}") from exc
         if not force:
             state, _ = self.inspect(skill, scope, project_root)
             if state is InstallState.UNMANAGED:
@@ -320,9 +334,23 @@ class Adapter(ABC):
         if dry_run:
             _check_creatable(skill, dest)
             return dest
+
+        def recheck() -> None:
+            # A final check catches edits during staging. It cannot lock out
+            # another writer between this check and the filesystem rename.
+            current = _entry_mode(dest)
+            if (
+                current != mode
+                or (current is not None and not os.access(dest, os.W_OK))
+                or (original is not None and dest.read_bytes() != original)
+            ):
+                raise SkillError(
+                    f"{dest} changed during installation. Review it and retry."
+                )
+
         try:
             dest.parent.mkdir(parents=True, exist_ok=True)
-            write_atomic(dest, self._stamped(skill))
+            write_atomic(dest, self._stamped(skill), before_replace=recheck)
         except OSError as exc:
             raise SkillError(f"cannot install {skill.name} to {dest}: {exc}") from exc
         return dest

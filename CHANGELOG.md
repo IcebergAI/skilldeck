@@ -318,6 +318,9 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- During a normal install or update, Skilldeck rechecks the destination just
+  before replacement. If you saved, created or removed the file while the new
+  copy was being written, the installer stops and asks you to review it.
 - `install`, `update` and `uninstall` now require `--force` before replacing
   or removing a file stamped for a different skill. `migrate` keeps both
   files if the new location contains a different skill, even with `--force`.
