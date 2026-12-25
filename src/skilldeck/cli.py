@@ -200,7 +200,7 @@ def _legacy_hint(adapter: Adapter, skills: list[Skill], scope: Scope) -> str | N
     counted separately: they may be old installs or the user's own files, so
     the hint asks for a check before ``--force``.
     """
-    stamped = modified = unstamped = 0
+    stamped = modified = mismatched = unstamped = 0
     roots: list[str] = []
     for source in _migration_sources(adapter.name, scope):
         before = stamped + unstamped
@@ -220,6 +220,8 @@ def _legacy_hint(adapter: Adapter, skills: list[Skill], scope: Scope) -> str | N
             stamped += 1
             if state is InstallState.MODIFIED:
                 modified += 1
+            elif state is InstallState.MISMATCHED:
+                mismatched += 1
         if stamped + unstamped > before:
             roots.append(str(source.root(scope)))
     if not (stamped or unstamped):
@@ -241,6 +243,10 @@ def _legacy_hint(adapter: Adapter, skills: list[Skill], scope: Scope) -> str | N
     notes = []
     if modified:
         notes.append(f"{modified} locally modified: add --force")
+    if mismatched:
+        notes.append(
+            f"{mismatched} stamped for a different skill: check before --force"
+        )
     if unstamped:
         notes.append(
             "skilldeck 0.3.0 and earlier didn't stamp installs, so check the "
@@ -556,6 +562,8 @@ def _preview_install(
                 action = "would rewrite (up to date)"
             elif state is InstallState.MODIFIED:
                 action = "would overwrite local modifications"
+            elif state is InstallState.MISMATCHED:
+                action = f"would overwrite a file {state.value}"
             elif state is InstallState.UNMANAGED:
                 action = "would overwrite a file without a skilldeck stamp"
             click.echo(f"  {adapter.name}: {action} -> {dest}")
@@ -728,6 +736,8 @@ def status(agents: tuple[str, ...], scope: str) -> None:
                 assert found is not None
                 if state is InstallState.MODIFIED:
                     detail = f"{found.version} modified locally"
+                elif state is InstallState.MISMATCHED:
+                    detail = state.value
                 elif state is InstallState.STALE:
                     detail = f"{found.version} stale (bundled: {skill.version})"
                 else:
@@ -778,18 +788,23 @@ def update(agents: tuple[str, ...], scope: str, force: bool) -> None:
             try:
                 state, found = adapter.inspect(skill, scope_enum)
                 if state is InstallState.STALE or (
-                    state is InstallState.MODIFIED and force
+                    force and state in (InstallState.MODIFIED, InstallState.MISMATCHED)
                 ):
-                    adapter.install(skill, scope_enum, force=True)
+                    adapter.install(skill, scope_enum, force=force)
                     old = found.version if found else "?"
                     click.echo(
                         f"{indent}updated {skill.name} ({old} -> {skill.version})"
                     )
                     updated += 1
                     refreshed.add(skill)
-                elif state is InstallState.MODIFIED:
+                elif state in (InstallState.MODIFIED, InstallState.MISMATCHED):
+                    reason = (
+                        "locally modified"
+                        if state is InstallState.MODIFIED
+                        else state.value
+                    )
                     click.echo(
-                        f"{indent}skip {skill.name}: locally modified (use --force)",
+                        f"{indent}skip {skill.name}: {reason} (use --force)",
                         err=True,
                     )
                 elif state is InstallState.UNMANAGED:
@@ -893,6 +908,12 @@ def _install_native(adapter: Adapter, skill: Skill, scope: Scope) -> bool:
     in the way raises :class:`SkillError`, so the old file is kept.
     """
     state, _ = adapter.inspect(skill, scope)
+    if state is InstallState.MISMATCHED:
+        dest = adapter.destination(skill, scope)
+        raise SkillError(
+            f"cannot migrate {skill.name}: {dest} is {state.value}; "
+            "move it aside, then re-run (the old file is kept)"
+        )
     if state is InstallState.MODIFIED:
         return True
     if state is InstallState.UNMANAGED:
@@ -936,6 +957,11 @@ def _migrate_blocker(old: Path, state: InstallState, force: bool) -> str | None:
             f"{old} has no skilldeck stamp (hand-written, from another tool, "
             "or installed by skilldeck 0.3.0 or earlier); left in place "
             "(--force migrates it)"
+        )
+    if state is InstallState.MISMATCHED:
+        return (
+            f"{old} is {state.value}; left in place "
+            "(--force replaces it with the bundled skill)"
         )
     if state is InstallState.MODIFIED:
         return (

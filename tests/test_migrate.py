@@ -144,6 +144,24 @@ def test_migrate_is_idempotent(project):
     assert _read(new) == migrated and not old.exists()
 
 
+def test_migrate_requires_force_for_an_old_stamp_naming_another_skill(project):
+    old, new = (project / p for p in MOVES["copilot"])
+    original = stamp("copied body\n", "test-review", "0.1.0")
+    _write(old, original)
+    status = CliRunner().invoke(cli, ["status", "--agent", "copilot"])
+    assert "1 stamped for a different skill" in status.output
+
+    result = _migrate("--agent", "copilot")
+    assert result.exit_code == 0, result.output
+    assert "stamped for a different skill" in result.output
+    assert _read(old) == original and not new.exists()
+
+    forced = _migrate("--agent", "copilot", "--force")
+    assert forced.exit_code == 0, forced.output
+    assert not old.exists()
+    assert parse(_read(new)).name == "logging"
+
+
 def test_migrate_leaves_a_modified_install_unless_forced(project):
     old, new = (project / p for p in MOVES["cursor"])
     _install_old("cursor", project)
@@ -255,6 +273,19 @@ def test_migrate_keeps_a_modified_native_install(project, flags):
     )
     assert not old.exists()
     assert "edited" in _read(new)
+
+
+@pytest.mark.parametrize("flags", [[], ["--force"]])
+def test_migrate_keeps_both_files_when_native_stamp_names_another_skill(project, flags):
+    old, new = (project / p for p in MOVES["codex"])
+    _install_old("codex", project)
+    _write(new, stamp("copied body\n", "test-review", "0.1.0"))
+    before = old.read_bytes(), new.read_bytes()
+
+    result = _migrate("--agent", "codex", *flags)
+    assert result.exit_code == 1
+    assert "stamped for a different skill" in result.output
+    assert (old.read_bytes(), new.read_bytes()) == before
 
 
 def test_migrate_force_is_about_the_old_file_only(project):

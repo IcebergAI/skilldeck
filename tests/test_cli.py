@@ -602,6 +602,53 @@ def test_update_refreshes_stale_and_skips_modified(tmp_path, monkeypatch):
     assert "my tweak" not in modified.read_text(encoding="utf-8")
 
 
+@pytest.mark.parametrize("command", ["install", "update", "uninstall"])
+def test_stamp_for_another_skill_requires_force(command, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    dest = tmp_path / ".claude/skills/logging/SKILL.md"
+    dest.parent.mkdir(parents=True)
+    original = stamp("copied body\n", "test-review", "0.1.0").encode()
+    dest.write_bytes(original)
+    args = [command, "--agent", "claude"]
+    if command != "update":
+        args.append("logging")
+
+    runner = CliRunner()
+    result = runner.invoke(cli, args)
+    assert dest.read_bytes() == original
+    assert result.exit_code == (0 if command == "update" else 1)
+    assert "--force" in result.output
+    assert "stamped for a different skill" in result.output
+    status = runner.invoke(cli, ["status", "--agent", "claude"])
+    assert "stamped for a different skill" in status.output
+
+    forced = runner.invoke(cli, [*args, "--force"])
+    assert forced.exit_code == 0, forced.output
+    if command == "uninstall":
+        assert not dest.exists()
+    else:
+        assert b"skilldeck name=logging " in dest.read_bytes()
+
+
+def test_update_rechecks_a_stale_file_before_replacing_it(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    dest = tmp_path / ".claude/skills/logging/SKILL.md"
+    dest.parent.mkdir(parents=True)
+    _make_stale(dest, "logging")
+    replacement = stamp("copied body\n", "test-review", "0.1.0").encode()
+    install = base.Adapter.install
+
+    def replace_before_install(self, *args, **kwargs):
+        dest.write_bytes(replacement)
+        return install(self, *args, **kwargs)
+
+    monkeypatch.setattr(base.Adapter, "install", replace_before_install)
+    result = CliRunner().invoke(cli, ["update", "--agent", "claude"])
+    assert dest.read_bytes() == replacement
+    assert result.exit_code == 1
+    assert "stamped for a different skill" in result.output
+
+
 def test_update_with_nothing_installed_is_a_noop(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     result = CliRunner().invoke(cli, ["update", "--agent", "claude"])

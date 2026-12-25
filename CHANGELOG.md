@@ -318,6 +318,10 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- `install`, `update` and `uninstall` now require `--force` before replacing
+  or removing a file stamped for a different skill. `migrate` keeps both
+  files if the new location contains a different skill, even with `--force`.
+
 - Clean-diff evals reserve any finding allowance for low-severity hygiene
   findings. A strict `code-smells` fixture covers a behavior-preserving
   billing refactor.

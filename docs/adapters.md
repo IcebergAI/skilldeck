@@ -222,8 +222,9 @@ old file. It follows the
 
 - A stamped, unedited old install is migrated, including one an earlier
   skilldeck rendered differently (reported as stale).
-- An old file with local edits is left in place and reported; `--force`
-  migrates it anyway, and the bundled skill replaces your edits.
+- An old file with local edits or a stamp naming a different skill stays
+  in place. With `--force`, migration installs the bundled skill for that
+  path and removes the old file.
 - An unstamped old file, or a symlink, is treated as a possible old install
   only where skilldeck 0.3.0 and earlier wrote without a stamp: the Codex
   prompt and Kiro steering folders in the table above. It is left in place
@@ -238,7 +239,9 @@ old file. It follows the
   have edited is kept as it is (the old file is still removed), and anything
   else skilldeck didn't write there is reported as an error with the old file
   kept. Move it aside, or replace it with `install --force`, and run
-  `migrate` again. A stale `SKILL.md` there is refreshed.
+  `migrate` again. A stamp naming a different skill at the new location
+  also stops migration and leaves both files intact. A stale `SKILL.md`
+  for the expected skill is refreshed.
 
 Running it again is harmless: it reports `nothing to migrate`. `status` and
 `update` print a one-line `hint:` for an agent with old installs, counting
@@ -263,6 +266,7 @@ decides how the file at an install path is treated:
 |-------|---------|----------------------|-------------|
 | up to date / stale | stamped and unedited | overwritten | deleted |
 | modified | stamped, edited since install | only with `--force` | only with `--force` |
+| stamped for a different skill | the stamp names a different skill from the install path | only with `--force` | only with `--force` |
 | unmanaged file | a regular file with no stamp, or not UTF-8 | `install --force` only; `update` skips it | only with `--force` |
 | symlink | see [Symlinks](#symlinks) | never | only with `--force`, which removes the link, not its target |
 | directory or special file | a directory, FIFO, socket or device | never | never |

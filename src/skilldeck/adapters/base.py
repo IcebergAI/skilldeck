@@ -129,6 +129,7 @@ class InstallState(Enum):
     #: predates stamping), a non-UTF-8 file, a directory, or a symlink --
     #: skilldeck never creates symlinks, so it never follows one to a stamp
     UNMANAGED = "unmanaged"
+    MISMATCHED = "stamped for a different skill"
     #: stamped, but the content was edited after install
     MODIFIED = "modified"
     #: stamped and unedited, but not what installing the bundled skill writes now
@@ -256,6 +257,8 @@ class Adapter(ABC):
         found = parse(text)
         if found is None:
             return InstallState.UNMANAGED, None
+        if found.name != skill.name:
+            return InstallState.MISMATCHED, found
         if found.modified:
             return InstallState.MODIFIED, found
         if text != self._stamped(skill):
@@ -304,6 +307,10 @@ class Adapter(ABC):
             if state is InstallState.UNMANAGED:
                 raise SkillError(
                     f"{dest} {_UNSTAMPED}; re-run with --force to overwrite it"
+                )
+            if state is InstallState.MISMATCHED:
+                raise SkillError(
+                    f"{dest} is {state.value}; re-run with --force to overwrite it"
                 )
             if state is InstallState.MODIFIED:
                 raise SkillError(
@@ -360,6 +367,10 @@ class Adapter(ABC):
             if state is InstallState.UNMANAGED:
                 raise SkillError(
                     f"{dest} {_UNSTAMPED}; re-run with --force to delete it"
+                )
+            if state is InstallState.MISMATCHED:
+                raise SkillError(
+                    f"{dest} is {state.value}; re-run with --force to delete it"
                 )
             if state is InstallState.MODIFIED:
                 raise SkillError(
